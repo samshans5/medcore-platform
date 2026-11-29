@@ -46,9 +46,10 @@ COPY --from=builder /opt/venv /opt/venv
 RUN /opt/venv/bin/pip install --no-cache-dir --upgrade "pip>=26.3" "setuptools>=78.1.1"
 
 WORKDIR /app
+RUN chown -R appuser:appgroup /app
+USER appuser
 COPY --chown=appuser:appgroup . .
 
-USER appuser
 RUN DJANGO_SECRET_KEY=build-placeholder python manage.py collectstatic --noinput
 EXPOSE 8000
 
