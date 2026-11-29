@@ -38,7 +38,9 @@ RUN apt-get update  \
     shared-mime-info \
     curl \
     && rm -rf /var/lib/apt/lists/* \
-    && python -m pip install --no-cache-dir --upgrade "pip>=26.3" "setuptools>=78.1.1" \
+    && python -m pip uninstall -y setuptools \
+    && rm -rf /usr/local/lib/python3.12/ensurepip/_bundled/setuptools-*.whl \
+#    && python -m pip install --no-cache-dir --upgrade "pip>=26.3" "setuptools>=78.1.1" \
     && groupadd --gid 10001 appgroup \
     && useradd --uid 10001 --gid 10001 --shell /bin/false --create-home appuser
 
