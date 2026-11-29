@@ -57,7 +57,13 @@ jobs:
           DB_NAME: medcore_test
           DB_USER: medcore
           DB_PASSWORD: testpassword
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: "6379"
           REDIS_URL: redis://127.0.0.1:6379/0
+          REDIS_LOCK_URL: redis://127.0.0.1:6379/1
+          REDIS_CACHE_URL: redis://127.0.0.1:6379/2
+          CELERY_BROKER_URL: redis://127.0.0.1:6379/0
+          CELERY_RESULT_BACKEND: redis://127.0.0.1:6379/0
           DJANGO_SECRET_KEY: ci-ephemeral-secret-key
           PAYMENT_WEBHOOK_SECRET: ci-webhook-secret
         run: |
