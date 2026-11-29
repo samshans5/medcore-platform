@@ -25,18 +25,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 \
-    curl \
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends libpq5 curl \
     && rm -rf /var/lib/apt/lists/* \
+    && python -m pip install --no-cache-dir --upgrade "pip>=26.3" "setuptools>=78.1.1" \
     && groupadd --gid 10001 appgroup \
     && useradd --uid 10001 --gid 10001 --shell /bin/false --create-home appuser
 
-COPY --from=builder /opt/venv /opt/venv
-
 WORKDIR /app
-COPY --chown=appuser:appgroup . .
+COPY --from=builder /opt/venv /opt/venv
+RUN /opt/venv/bin/pip install --no-cache-dir --upgrade "pip>=26.3" "setuptools>=78.1.1"
 
+COPY app ./app
 USER appuser
 
 EXPOSE 8001

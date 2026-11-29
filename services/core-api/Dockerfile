@@ -27,7 +27,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH"
 
 # Runtime libraries for psycopg3 & WeasyPrint PDF generation
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update  \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
     libpq5 \
     libpango-1.0-0 \
     libpangocairo-1.0-0 \
@@ -36,10 +38,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     shared-mime-info \
     curl \
     && rm -rf /var/lib/apt/lists/* \
+    && python -m pip install --no-cache-dir --upgrade "pip>=26.3" "setuptools>=78.1.1" \
     && groupadd --gid 10001 appgroup \
     && useradd --uid 10001 --gid 10001 --shell /bin/false --create-home appuser
 
 COPY --from=builder /opt/venv /opt/venv
+RUN /opt/venv/bin/pip install --no-cache-dir --upgrade "pip>=26.3" "setuptools>=78.1.1"
 
 WORKDIR /app
 COPY --chown=appuser:appgroup . .
