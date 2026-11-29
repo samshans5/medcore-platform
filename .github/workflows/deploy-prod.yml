@@ -46,8 +46,18 @@ jobs:
       - name: Install dependencies & run Django checks/tests
         working-directory: services/core-api
         env:
-          DATABASE_URL: postgres://medcore:testpassword@localhost:5432/medcore_test
-          REDIS_URL: redis://localhost:6379/0
+          DATABASE_URL: postgres://medcore:testpassword@127.0.0.1:5432/medcore_test
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: "5432"
+          POSTGRES_DB: medcore_test
+          POSTGRES_USER: medcore
+          POSTGRES_PASSWORD: testpassword
+          DB_HOST: 127.0.0.1
+          DB_PORT: "5432"
+          DB_NAME: medcore_test
+          DB_USER: medcore
+          DB_PASSWORD: testpassword
+          REDIS_URL: redis://127.0.0.1:6379/0
           DJANGO_SECRET_KEY: ci-ephemeral-secret-key
           PAYMENT_WEBHOOK_SECRET: ci-webhook-secret
         run: |
