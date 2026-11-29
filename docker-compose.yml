@@ -1,0 +1,151 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: medcore-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5433:5432"  # Host 5433 -> Container 5432 (avoids local Postgres collision)
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/docker/postgres/init-pgvector.sql:/docker-entrypoint-initdb.d/01-init-pgvector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - medcore-net
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: medcore-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - medcore-net
+
+  core-api:
+    build:
+      context: ./services/core-api
+      dockerfile: Dockerfile
+    container_name: medcore-core-api
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      HOME: /tmp
+    restart: unless-stopped
+    env_file:
+      - .env
+    #command: >
+    #  sh -c "python manage.py migrate --noinput &&
+    #       uvicorn config.asgi:application --host 0.0.0.0 --port 8000 --reload"
+    command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py collectstatic --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --reload"]
+    # Note: Using gunicorn for WSGI now; switch command below until ASGI is wired in Phase 2
+    #entrypoint: ["sh", "-c", "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --reload"]
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./services/core-api:/app
+      - ./.secrets/jwt_private.pem:/run/secrets/jwt_private.pem:ro
+      - ./.secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medcore-net
+
+  celery-worker:
+    build:
+      context: ./services/core-api
+      dockerfile: Dockerfile
+    container_name: medcore-celery-worker
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      HOME: /tmp
+    restart: unless-stopped
+    env_file:
+      - .env
+    entrypoint: ["celery", "-A", "config", "worker", "--loglevel=info", "--concurrency=2"]
+    volumes:
+      - ./services/core-api:/app
+      - ./.secrets/jwt_private.pem:/run/secrets/jwt_private.pem:ro
+      - ./.secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - medcore-net
+
+  ai-service:
+    build:
+      context: ./services/ai-service
+      dockerfile: Dockerfile
+    container_name: medcore-ai-service
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      HOME: /tmp
+    restart: unless-stopped
+    env_file:
+      - .env
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--reload"]
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./services/ai-service:/app
+      # Principle of Least Privilege: FastAPI gets ONLY the public key
+      - ./.secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medcore-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: medcore-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - core-api
+      - ai-service
+    networks:
+      - medcore-net
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  medcore-net:
+    driver: bridge

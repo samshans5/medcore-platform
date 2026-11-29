@@ -1,0 +1,35 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: medcore-db-migrate
+  namespace: medcore
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: medcore/core-api:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              python -c "import psycopg; conn=psycopg.connect('$DATABASE_URL', autocommit=True); conn.execute('CREATE EXTENSION IF NOT EXISTS vector;')" &&
+              python manage.py migrate --noinput
+          envFrom:
+            - configMapRef:
+                name: medcore-config
+            - secretRef:
+                name: medcore-app-secrets
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/medcore/secrets
+              readOnly: true
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: medcore-jwt-keys

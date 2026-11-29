@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module external.system.id="pyproject.toml" type="PYTHON_MODULE" version="4">
+  <component name="NewModuleRootManager">
+    <content url="file://$MODULE_DIR$/services/core-api">
+      <excludeFolder url="file://$MODULE_DIR$/services/core-api/media" />
+      <excludeFolder url="file://$MODULE_DIR$/services/core-api/staticfiles" />
+    </content>
+    <orderEntry type="sourceFolder" forTests="false" />
+  </component>
+</module>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ProjectModuleManager">
+    <modules>
+      <module fileurl="file://$PROJECT_DIR$/.idea/medcore-ai-service.iml" filepath="$PROJECT_DIR$/.idea/medcore-ai-service.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/medcore-core-api.iml" filepath="$PROJECT_DIR$/.idea/medcore-core-api.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/medcore-platform.iml" filepath="$PROJECT_DIR$/.idea/medcore-platform.iml" />
+    </modules>
+  </component>
+</project>

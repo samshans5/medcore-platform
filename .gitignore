@@ -1,0 +1,16 @@
+services/core-api/staticfiles/
+services/core-api/media/
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+node_modules/
+frontend/dist/
+*.pem
+*.key
+.terraform/
+*.tfstate
+*.tfstate.*
+.idea

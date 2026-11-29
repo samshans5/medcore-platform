@@ -1,0 +1,148 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-api
+  namespace: medcore
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: core-api
+  template:
+    metadata:
+      labels:
+        app: core-api
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: core-api
+          image: medcore/core-api:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - gunicorn
+            - config.wsgi:application
+            - --bind=0.0.0.0:8000
+            - --workers=2
+            - --threads=2
+            - --timeout=60
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: medcore-config
+            - secretRef:
+                name: medcore-app-secrets
+          resources:
+            requests:
+              cpu: 200m
+              memory: 320Mi
+            limits:
+              cpu: 750m
+              memory: 640Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz/
+              port: 8000
+            initialDelaySeconds: 8
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz/
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/medcore/secrets
+              readOnly: true
+      initContainers:
+        - name: init-media-perms
+          image: busybox:1.36
+          command: [ "sh", "-c", "mkdir -p /app/media/invoices && chmod -R 777 /app/media" ]
+          volumeMounts:
+            - name: media-storage
+              mountPath: /app/media
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: medcore-jwt-keys
+        - name: media-storage
+          hostPath:
+            path: /tmp/medcore-media
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-api
+  namespace: medcore
+spec:
+  selector:
+    app: core-api
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: celery-worker
+  namespace: medcore
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: celery-worker
+  template:
+    metadata:
+      labels:
+        app: celery-worker
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: celery-worker
+          image: medcore/core-api:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - celery
+            - -A
+            - config
+            - worker
+            - --loglevel=info
+            - --concurrency=2
+          envFrom:
+            - configMapRef:
+                name: medcore-config
+            - secretRef:
+                name: medcore-app-secrets
+          resources:
+            requests:
+              cpu: 150m
+              memory: 320Mi
+            limits:
+              cpu: 600m
+              memory: 640Mi
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/medcore/secrets
+              readOnly: true
+      initContainers:
+        - name: init-media-perms
+          image: busybox:1.36
+          command: [ "sh", "-c", "mkdir -p /app/media/invoices && chmod -R 777 /app/media" ]
+          volumeMounts:
+            - name: media-storage
+              mountPath: /app/media
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: medcore-jwt-keys
+        - name: media-storage
+          hostPath:
+            path: /tmp/medcore-media
+            type: DirectoryOrCreate

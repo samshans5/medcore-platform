@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: medcore
+
+resources:
+  - ../../base/00-namespace-config.yaml
+  - ../../base/03-core-api-celery.yaml
+  - ../../base/04-ai-frontend.yaml
+  - ../../autoscaling/06-hpa.yaml
+  - pdb-and-network.yaml
+  - external-secrets.yaml
+
+configMapGenerator:
+  - name: medcore-config
+    behavior: merge
+    literals:
+      - DJANGO_DEBUG=False
+      - DJANGO_TIME_ZONE=Asia/Kolkata
+      - DJANGO_ALLOWED_HOSTS=api.medcore.io,medcore.io
+      - ENABLE_SANDBOX_GATEWAY=False
+      - AWS_REGION=ap-south-1
+      - AWS_S3_BUCKET_NAME=medcore-prod-invoices-ap-south-1
+      - AI_PROVIDER=bedrock
+      - BEDROCK_CHAT_MODEL_ID=anthropic.claude-3-5-sonnet-20240620-v1:0
+      - BEDROCK_EMBED_MODEL_ID=amazon.titan-embed-text-v2:0
+      - EMBEDDING_DIMENSIONS=1024
+
+images:
+  - name: medcore/core-api
+    newName: ${AWS_ACCOUNT_ID}.dkr.ecr.ap-south-1.amazonaws.com/medcore/core-api
+    newTag: ${IMAGE_TAG}
+  - name: medcore/ai-service
+    newName: ${AWS_ACCOUNT_ID}.dkr.ecr.ap-south-1.amazonaws.com/medcore/ai-service
+    newTag: ${IMAGE_TAG}
+  - name: medcore/frontend
+    newName: ${AWS_ACCOUNT_ID}.dkr.ecr.ap-south-1.amazonaws.com/medcore/frontend
+    newTag: ${IMAGE_TAG}

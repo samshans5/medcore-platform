@@ -1,0 +1,213 @@
+name: MedCore CI/CD — Build, Scan & Deploy to EKS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  id-token: write   # Required for AWS OIDC federation
+  contents: read
+  security-events: write
+
+env:
+  AWS_REGION: ap-south-1
+  EKS_CLUSTER_NAME: medcore-prod-eks
+  NAMESPACE: medcore
+
+jobs:
+  test-core-api:
+    name: Test Django core-api
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: medcore_test
+          POSTGRES_USER: medcore
+          POSTGRES_PASSWORD: testpassword
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: services/core-api/pyproject.toml
+      - name: Install dependencies & run Django checks/tests
+        working-directory: services/core-api
+        env:
+          DATABASE_URL: postgres://medcore:testpassword@localhost:5432/medcore_test
+          REDIS_URL: redis://localhost:6379/0
+          DJANGO_SECRET_KEY: ci-ephemeral-secret-key
+          PAYMENT_WEBHOOK_SECRET: ci-webhook-secret
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" || pip install -e .
+          pip install pytest pytest-django
+          python manage.py check --deploy --fail-level ERROR
+          pytest -q
+
+  test-ai-service:
+    name: Unit Test AI Service (FastAPI + Gemini SSE)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: services/ai-service/pyproject.toml
+      - name: Install dependencies & run FastAPI SSE tests
+        working-directory: services/ai-service
+        env:
+          LLM_PROVIDER: gemini
+          GEMINI_API_KEY: dummy-ci-test-key
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" || pip install -e .
+          pip install pytest pytest-asyncio
+          pytest -v
+
+  test-frontend:
+    name: Typecheck & Build React Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install & Build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+  build-scan-push:
+    name: Build, Trivy Scan & Push (${{ matrix.service }})
+    needs: [test-core-api, test-ai-service, test-frontend]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - service: core-api
+            context: ./services/core-api
+          - service: ai-service
+            context: ./services/ai-service
+          - service: frontend
+            context: ./frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GHA_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build local image for Trivy vulnerability scan
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          load: true
+          tags: medcore/${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Trivy Vulnerability Gate (Fail on CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: medcore/${{ matrix.service }}:${{ github.sha }}
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "CRITICAL,HIGH"
+
+      - name: Tag & Push Immutable Image to ECR
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          docker tag medcore/${{ matrix.service }}:${{ github.sha }} $REGISTRY/medcore/${{ matrix.service }}:${{ github.sha }}
+          docker push $REGISTRY/medcore/${{ matrix.service }}:${{ github.sha }}
+
+  deploy-eks:
+    name: Migrate DB & Zero-Downtime Rollout to EKS
+    needs: [build-scan-push]
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GHA_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig for EKS
+        run: aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER_NAME }}
+
+      - name: Run Pre-Rollout Django Database Migration Job
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          kubectl -n ${{ env.NAMESPACE }} delete job medcore-db-migrate-${{ github.run_number }} --ignore-not-found
+          cat <<'EOF' | sed "s|\${AWS_ACCOUNT_ID}|${AWS_ACCOUNT_ID}|g; s|\${AWS_REGION}|${{ env.AWS_REGION }}|g; s|\${IMAGE_TAG}|${IMAGE_TAG}|g; s|\${NAMESPACE}|${{ env.NAMESPACE }}|g; s|\${RUN_NUMBER}|${{ github.run_number }}|g" | kubectl apply -f -
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: medcore-db-migrate-${RUN_NUMBER}
+            namespace: ${NAMESPACE}
+          spec:
+            backoffLimit: 1
+            activeDeadlineSeconds: 300
+            template:
+              spec:
+                serviceAccountName: medcore-workload-sa
+                restartPolicy: Never
+                containers:
+                  - name: migrate
+                    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/medcore/core-api:${IMAGE_TAG}
+                    command: ["python", "manage.py", "migrate", "--noinput"]
+                    envFrom:
+                      - configMapRef:
+                          name: medcore-config
+                      - secretRef:
+                          name: medcore-app-secrets
+          EOF
+          kubectl -n ${{ env.NAMESPACE }} wait --for=condition=complete job/medcore-db-migrate-${{ github.run_number }} --timeout=300s
+
+      - name: Apply Kustomize Production Overlay & Verify Rollouts
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          envsubst < deploy/k8s/overlays/prod/kustomization.yaml > deploy/k8s/overlays/prod/kustomization.rendered.yaml
+          mv deploy/k8s/overlays/prod/kustomization.rendered.yaml deploy/k8s/overlays/prod/kustomization.yaml
+          kubectl apply -k deploy/k8s/overlays/prod/
+          kubectl -n ${{ env.NAMESPACE }} rollout status deployment/core-api --timeout=180s
+          kubectl -n ${{ env.NAMESPACE }} rollout status deployment/celery-worker --timeout=180s
+          kubectl -n ${{ env.NAMESPACE }} rollout status deployment/ai-service --timeout=180s
+          kubectl -n ${{ env.NAMESPACE }} rollout status deployment/frontend --timeout=180s
