@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.12"
           cache: "pip"
           cache-dependency-path: services/core-api/pyproject.toml
       - name: Install dependencies & run Django checks/tests
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.12"
           cache: "pip"
           cache-dependency-path: services/ai-service/pyproject.toml
       - name: Install dependencies & run FastAPI SSE tests
@@ -160,7 +160,7 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           severity: "CRITICAL,HIGH"
-          skip-files: "/usr/local/bin/python3.12,/usr/local/lib/libpython3.12.so.1.0"
+          trivyignores: ".trivyignore"
 
       - name: Tag & Push Immutable Image to ECR
         env:

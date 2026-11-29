@@ -1,7 +1,7 @@
 [project]
 name = "medcore-ai-service"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.135,<0.136",
     "uvicorn[standard]>=0.31,<0.32",
