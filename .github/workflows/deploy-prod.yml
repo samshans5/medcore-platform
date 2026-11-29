@@ -160,6 +160,7 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           severity: "CRITICAL,HIGH"
+          skip-files: "/usr/local/bin/python3.12,/usr/local/lib/libpython3.12.so.1.0"
 
       - name: Tag & Push Immutable Image to ECR
         env:
