@@ -64,6 +64,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]" || pip install -e .
           pip install pytest pytest-django
+          python -c "import psycopg; conn = psycopg.connect('postgresql://medcore:testpassword@127.0.0.1:5432/template1', autocommit=True); conn.execute('CREATE EXTENSION IF NOT EXISTS vector;')"
           python manage.py check --deploy --fail-level ERROR
           pytest -q
 
