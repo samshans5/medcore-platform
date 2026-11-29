@@ -29,7 +29,8 @@ RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends libpq5 curl \
     && rm -rf /var/lib/apt/lists/* \
-    && python -m pip install --no-cache-dir --upgrade "pip>=26.3" "setuptools>=78.1.1" \
+    && python -m pip install --no-cache-dir --upgrade "pip>=26.3" \
+    && python -m pip uninstall -y setuptools \
     && groupadd --gid 10001 appgroup \
     && useradd --uid 10001 --gid 10001 --shell /bin/false --create-home appuser
 
